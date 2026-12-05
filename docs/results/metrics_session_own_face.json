@@ -1,0 +1,9 @@
+{
+  "features": "face",
+  "best_epoch": 86,
+  "val_accuracy": 0.6642,
+  "test_accuracy_all": 0.6926,
+  "test_accuracy_include": 0.5433,
+  "test_accuracy_own_takes": 0.875,
+  "test_macro_f1": 0.6354
+}

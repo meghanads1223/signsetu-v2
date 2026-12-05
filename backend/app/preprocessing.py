@@ -1,24 +1,27 @@
 """
 Shared preprocessing: raw MediaPipe landmarks -> model features.
 
-Used by BOTH the dataset builder and (later) the live API, so training and
+Used by BOTH the dataset builders and the live API, so training and
 real-time prediction always see data prepared in exactly the same way.
 
 Inputs : raw hand landmarks  (frames, 2 hands, 21 points, 3)
-         raw pose landmarks  (frames, 33 points, 3)   [optional]
+         body reference      (frames, 3 points, 2) = nose, left shoulder, right shoulder (x, y)
+                             or the full pose output (frames, 33, 3)   [optional]
 Output : features, shape (SEQ_LEN, FEATURE_DIM)
 """
 import numpy as np
 
 SEQ_LEN = 30
 FEATURE_DIM_HANDS = 130    # 2 x (63 hand shape + 2 wrist position in the frame)
-FEATURE_DIM_BODY = 134     # 2 x (63 hand shape + 2 wrist vs shoulders + 2 wrist vs nose)
+FEATURE_DIM_BODY = 154     # 2 x (63 hand shape + 12 key points in the body frame + 2 wrist vs nose)
+FEATURE_DIM_FACE = 174     # 2 x (63 hand shape + 12 key points in the body frame + 12 key points from the nose)
 MIN_DETECTED_FRAMES = 8    # fewer hand frames than this -> video is unusable
 TRIM_MARGIN = 2            # keep a couple of frames around the sign
 MIN_SLOT_RATIO = 0.3       # a hand seen in < 30% of frames is treated as noise
 TWO_HAND_RATIO = 0.2       # >20% frames with two hands -> two-handed sign
 
 NOSE, L_SHOULDER, R_SHOULDER = 0, 11, 12   # MediaPipe pose landmark numbers
+KEY_POINTS = [0, 4, 8, 12, 16, 20]         # wrist and the five finger tips
 
 
 def _present(seq):
@@ -75,8 +78,11 @@ def fill_missing(arr):
 
 
 def body_reference(pose):
-    """From (frames, 33, 3) keep nose + both shoulders, x and y only -> (frames, 3, 2)."""
-    return pose[:, [NOSE, L_SHOULDER, R_SHOULDER], :2].astype(np.float32)
+    """Accepts the full pose (frames, 33, 3) or the short form (frames, 3, 2). Returns (frames, 3, 2)."""
+    pose = np.asarray(pose, dtype=np.float32)
+    if pose.shape[1] == 33:
+        return pose[:, [NOSE, L_SHOULDER, R_SHOULDER], :2]
+    return pose[:, :, :2]
 
 
 def smooth(seq):
@@ -99,10 +105,14 @@ def resample(seq, n):
     return out.reshape((n,) + seq.shape[1:])
 
 
-def to_features(hands, ref=None):
+def to_features(hands, ref=None, mode="body"):
     """
     hands: (n, 2, 21, 3)   ref: (n, 3, 2) nose + shoulders, or None
-    -> (n, 130) hands-only  or  (n, 134) with body-relative wrist positions.
+    -> (n, 130) hands-only
+    -> (n, 154) mode "body": the wrist and the five finger tips measured from the middle of the
+                shoulders in shoulder widths, plus the wrist measured from the nose.
+    -> (n, 174) mode "face": same, but all six key points are also measured from the nose, so
+                forehead, chin and ear positions are easier to tell apart.
     """
     n = len(hands)
     if ref is not None:
@@ -120,14 +130,17 @@ def to_features(hands, ref=None):
         scale = np.where(scale > 1e-6, scale, 1.0)
         rel = rel / scale[:, None, None]
         rel[~present] = 0
-        wrist = hand[:, 0, :2]
 
         if ref is None:
-            pos = wrist.copy()
+            pos = hand[:, 0, :2].copy()                      # wrist position in the frame
         else:
-            to_mid = (wrist - mid) / width[:, None]
-            to_nose = (wrist - nose) / width[:, None]
-            pos = np.concatenate([to_mid, to_nose], axis=1)
+            kp = (hand[:, KEY_POINTS, :2] - mid[:, None, :]) / width[:, None, None]
+            if mode == "face":
+                kn = (hand[:, KEY_POINTS, :2] - nose[:, None, :]) / width[:, None, None]
+                pos = np.concatenate([kp.reshape(n, -1), kn.reshape(n, -1)], axis=1)
+            else:
+                to_nose = (hand[:, 0, :2] - nose) / width[:, None]
+                pos = np.concatenate([kp.reshape(n, -1), to_nose], axis=1)
         pos[~present] = 0
 
         parts.append(rel.reshape(n, -1))
@@ -135,9 +148,11 @@ def to_features(hands, ref=None):
     return np.concatenate(parts, axis=1)
 
 
-def process_sequence(raw_hands, raw_pose=None, seq_len=SEQ_LEN):
-    """Full pipeline. Returns (seq_len, feature_dim) float32, or None if unusable."""
-    seq = merge_single_hand(np.asarray(raw_hands, dtype=np.float32))
+def process_sequence(raw_hands, raw_pose=None, seq_len=SEQ_LEN, mode="body"):
+    """Full pipeline. Returns (seq_len, feature_dim) float32, or None if unusable.
+    mode is only used when raw_pose is given: "body" (154 features) or "face" (174 features)."""
+    raw_hands = np.asarray(raw_hands, dtype=np.float32)
+    seq = merge_single_hand(raw_hands)
     any_hand = _present(seq).any(axis=1)
     if any_hand.sum() < MIN_DETECTED_FRAMES:
         return None
@@ -153,11 +168,13 @@ def process_sequence(raw_hands, raw_pose=None, seq_len=SEQ_LEN):
 
     ref = None
     if raw_pose is not None:
-        ref = body_reference(np.asarray(raw_pose, dtype=np.float32))[start:end]
-        ref = fill_missing(ref)
+        ref = body_reference(raw_pose)
+        if len(ref) != len(raw_hands):
+            return None
+        ref = fill_missing(ref[start:end])
         if ref is None:
             return None
         ref = resample(smooth(ref), seq_len)
 
     seq = resample(smooth(seq), seq_len)
-    return to_features(seq, ref).astype(np.float32)
+    return to_features(seq, ref, mode).astype(np.float32)

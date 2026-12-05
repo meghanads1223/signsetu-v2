@@ -1,0 +1,53 @@
+{
+  "split": "session",
+  "features": "body",
+  "train_videos": 323,
+  "val_videos": 111,
+  "test_videos": 127,
+  "best_epoch": 19,
+  "val_accuracy": 0.5495,
+  "test_accuracy": 0.4724,
+  "test_macro_f1": 0.407,
+  "top_confusions": [
+    {
+      "count": 5,
+      "actual": "Good Morning",
+      "predicted": "Good evening"
+    },
+    {
+      "count": 4,
+      "actual": "Year",
+      "predicted": "Month"
+    },
+    {
+      "count": 4,
+      "actual": "Alright",
+      "predicted": "Wednesday"
+    },
+    {
+      "count": 3,
+      "actual": "she",
+      "predicted": "he"
+    },
+    {
+      "count": 3,
+      "actual": "Today",
+      "predicted": "Hour"
+    },
+    {
+      "count": 3,
+      "actual": "Thank you",
+      "predicted": "we"
+    },
+    {
+      "count": 3,
+      "actual": "Saturday",
+      "predicted": "Thursday"
+    },
+    {
+      "count": 3,
+      "actual": "Minute",
+      "predicted": "it"
+    }
+  ]
+}

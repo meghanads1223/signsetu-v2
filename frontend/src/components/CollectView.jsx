@@ -1,22 +1,25 @@
 import { useEffect, useRef, useState } from "react";
-import { FilesetResolver } from "@mediapipe/tasks-vision";
-import { API_URL, createLandmarker, drawSkeleton, hasHand, resultToFrame } from "../lib/hands";
+import { API_URL, drawSkeleton, hasHand, loadTrackers, poseToRef, resultToFrame } from "../lib/hands";
 
 const END_AFTER_MISSING = 12;  // frames without a hand that end a take (about 0.4 s)
 const MIN_HAND_FRAMES = 12;    // shorter takes are discarded
 const MAX_TAKE_FRAMES = 180;   // about 6 seconds, safety limit
-const TARGET_TAKES = 10;
+const TARGET_TAKES = 12;
+const MIN_TWO_HAND_RATIO = 0.3; // two-handed signs: both hands must be tracked in at least 30% of the hand frames
+
+const hasBoth = (frame) => frame[0][0][0] !== 0 && frame[1][0][0] !== 0;
 
 export default function CollectView() {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const streamRef = useRef(null);
-  const landmarkerRef = useRef(null);
+  const trackersRef = useRef(null);
   const rafRef = useRef(null);
   const lastTimeRef = useRef(-1);
-  const segRef = useRef({ active: false, frames: [], missing: 0 });
+  const segRef = useRef({ active: false, items: [], missing: 0 });
   const collectingRef = useRef(false);
   const labelRef = useRef("");
+  const twoRef = useRef(false);
 
   const [signs, setSigns] = useState([]);
   const [label, setLabel] = useState("");
@@ -26,6 +29,16 @@ export default function CollectView() {
   const [handsCount, setHandsCount] = useState(0);
   const [status, setStatus] = useState(null);
   const [error, setError] = useState("");
+  const [twoHanded, setTwoHanded] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("signsetu_two_handed") || "{}");
+    } catch {
+      return {};
+    }
+  });
+
+  const needTwo = !!twoHanded[label];
+  twoRef.current = needTwo;
 
   const setCount = (lab, count) =>
     setSigns((prev) => prev.map((s) => (s.label === lab ? { ...s, count } : s)));
@@ -44,37 +57,32 @@ export default function CollectView() {
       .catch(() => setError("Could not reach the backend. Is it running?"));
   }, []);
 
-  // Load the MediaPipe hand tracker once
+  // Load the hand tracker and the body tracker once
   useEffect(() => {
     let cancelled = false;
-    async function load() {
-      try {
-        const vision = await FilesetResolver.forVisionTasks("/mediapipe/wasm");
-        let landmarker;
-        try {
-          landmarker = await createLandmarker(vision, "GPU");
-        } catch {
-          landmarker = await createLandmarker(vision, "CPU");
-        }
+
+    loadTrackers()
+      .then((t) => {
         if (cancelled) {
-          landmarker.close();
+          t.hands.close();
+          t.pose.close();
           return;
         }
-        landmarkerRef.current = landmarker;
+        trackersRef.current = t;
         setTrackerReady(true);
-      } catch (err) {
+      })
+      .catch((err) => {
         console.error(err);
-        if (!cancelled) setError("Could not load the hand tracker.");
-      }
-    }
-    load();
+        if (!cancelled) setError("Could not load the trackers.");
+      });
 
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafRef.current);
-      if (landmarkerRef.current) {
-        landmarkerRef.current.close();
-        landmarkerRef.current = null;
+      if (trackersRef.current) {
+        trackersRef.current.hands.close();
+        trackersRef.current.pose.close();
+        trackersRef.current = null;
       }
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
@@ -82,21 +90,35 @@ export default function CollectView() {
     };
   }, []);
 
-  const saveTake = async (frames, lab) => {
-    if (frames.filter(hasHand).length < MIN_HAND_FRAMES) {
+  const saveTake = async (items, lab, wantTwo) => {
+    const handFrames = items.filter((i) => hasHand(i.hand)).length;
+    if (handFrames < MIN_HAND_FRAMES) {
       setStatus({ type: "warn", text: "That take was too short and was discarded. Sign again." });
+      return;
+    }
+    const both = items.filter((i) => hasBoth(i.hand)).length / handFrames;
+    if (wantTwo && both < MIN_TWO_HAND_RATIO) {
+      setStatus({
+        type: "warn",
+        text: `Only one hand was tracked for most of that take (both hands in ${(both * 100).toFixed(0)}% of frames), so it was discarded. Keep both hands apart and fully in view, then sign again.`,
+      });
       return;
     }
     try {
       const res = await fetch(`${API_URL}/collect/take`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ label: lab, frames }),
+        body: JSON.stringify({
+          label: lab,
+          frames: items.map((i) => i.hand),
+          pose: items.map((i) => i.pose),
+        }),
       });
       if (!res.ok) throw new Error("save failed");
       const data = await res.json();
       setCount(lab, data.count);
-      setStatus({ type: "ok", text: `Saved take ${data.count} for "${lab}"` });
+      const extra = wantTwo ? ` (both hands in ${(both * 100).toFixed(0)}% of frames)` : "";
+      setStatus({ type: "ok", text: `Saved take ${data.count} for "${lab}"${extra}` });
     } catch (err) {
       console.error(err);
       setStatus({ type: "bad", text: "Could not save the take. Is the backend running?" });
@@ -105,46 +127,48 @@ export default function CollectView() {
 
   const finalizeSegment = () => {
     const seg = segRef.current;
-    segRef.current = { active: false, frames: [], missing: 0 };
+    segRef.current = { active: false, items: [], missing: 0 };
     if (!collectingRef.current) return;
-    const frames = seg.frames.slice(0, Math.max(seg.frames.length - seg.missing, 0));
-    saveTake(frames, labelRef.current);
+    const items = seg.items.slice(0, Math.max(seg.items.length - seg.missing, 0));
+    saveTake(items, labelRef.current, twoRef.current);
   };
 
-  // Every video frame: detect hands, draw, and collect the current take
+  // Every video frame: detect hands and body, draw, and collect the current take
   const detectLoop = () => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    const landmarker = landmarkerRef.current;
+    const trackers = trackersRef.current;
 
-    if (video && canvas && landmarker && video.readyState >= 2) {
+    if (video && canvas && trackers && video.readyState >= 2) {
       if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
         canvas.width = video.videoWidth;
         canvas.height = video.videoHeight;
       }
       if (video.currentTime !== lastTimeRef.current) {
         lastTimeRef.current = video.currentTime;
-        const result = landmarker.detectForVideo(video, performance.now());
-        const frame = resultToFrame(result);
+        const now = performance.now();
+        const handRes = trackers.hands.detectForVideo(video, now);
+        const poseRes = trackers.pose.detectForVideo(video, now);
+        const item = { hand: resultToFrame(handRes), pose: poseToRef(poseRes) };
         const seg = segRef.current;
 
-        if (hasHand(frame)) {
+        if (hasHand(item.hand)) {
           if (!seg.active) {
             seg.active = true;
-            seg.frames = [];
+            seg.items = [];
           }
           seg.missing = 0;
-          seg.frames.push(frame);
-          if (seg.frames.length >= MAX_TAKE_FRAMES) finalizeSegment();
+          seg.items.push(item);
+          if (seg.items.length >= MAX_TAKE_FRAMES) finalizeSegment();
         } else if (seg.active) {
           seg.missing += 1;
-          seg.frames.push(frame);
+          seg.items.push(item);
           if (seg.missing >= END_AFTER_MISSING) finalizeSegment();
         }
 
         const text = collectingRef.current ? (segRef.current.active ? "Recording..." : "Ready") : "Paused";
-        drawSkeleton(canvas.getContext("2d"), result.landmarks, canvas.width, canvas.height, [text]);
-        setHandsCount(result.landmarks.length);
+        drawSkeleton(canvas.getContext("2d"), handRes.landmarks, canvas.width, canvas.height, [text], item.pose);
+        setHandsCount(handRes.landmarks.length);
       }
     }
     rafRef.current = requestAnimationFrame(detectLoop);
@@ -162,7 +186,7 @@ export default function CollectView() {
       setRunning(true);
       setError("");
       lastTimeRef.current = -1;
-      segRef.current = { active: false, frames: [], missing: 0 };
+      segRef.current = { active: false, items: [], missing: 0 };
       rafRef.current = requestAnimationFrame(detectLoop);
     } catch (err) {
       setError("Could not access the camera. Please allow camera permission and try again.");
@@ -178,7 +202,7 @@ export default function CollectView() {
     if (videoRef.current) videoRef.current.srcObject = null;
     const canvas = canvasRef.current;
     if (canvas) canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
-    segRef.current = { active: false, frames: [], missing: 0 };
+    segRef.current = { active: false, items: [], missing: 0 };
     collectingRef.current = false;
     setCollecting(false);
     setHandsCount(0);
@@ -188,7 +212,7 @@ export default function CollectView() {
   const toggleCollecting = () => {
     const next = !collectingRef.current;
     collectingRef.current = next;
-    segRef.current = { active: false, frames: [], missing: 0 };
+    segRef.current = { active: false, items: [], missing: 0 };
     setCollecting(next);
     setStatus(null);
   };
@@ -196,8 +220,18 @@ export default function CollectView() {
   const onSignChange = (e) => {
     setLabel(e.target.value);
     labelRef.current = e.target.value;
-    segRef.current = { active: false, frames: [], missing: 0 };
+    segRef.current = { active: false, items: [], missing: 0 };
     setStatus(null);
+  };
+
+  const onTwoHandedChange = (e) => {
+    const next = { ...twoHanded, [label]: e.target.checked };
+    setTwoHanded(next);
+    try {
+      localStorage.setItem("signsetu_two_handed", JSON.stringify(next));
+    } catch {
+      /* storage not available, ignore */
+    }
   };
 
   const undoLast = async () => {
@@ -230,6 +264,10 @@ export default function CollectView() {
             ))}
           </select>
         </label>
+        <label className="small-check">
+          <input type="checkbox" checked={needTwo} onChange={onTwoHandedChange} />
+          This sign uses two hands
+        </label>
         <span className="hand-status">All signs: {total} takes saved</span>
       </div>
 
@@ -238,19 +276,24 @@ export default function CollectView() {
         <canvas ref={canvasRef} className="overlay" />
         {!running && <div className="video-placeholder">Camera is off</div>}
         {collecting && <div className="rec-badge">● Collecting "{label}"</div>}
+        {collecting && needTwo && handsCount === 1 && (
+          <div className="rec-badge" style={{ top: 48, background: "rgba(181, 71, 8, 0.92)" }}>
+            Only 1 hand tracked, 2 needed
+          </div>
+        )}
       </div>
 
       <div className="progress">
         <div className="progress-bar" style={{ width: `${Math.min(count / TARGET_TAKES, 1) * 100}%` }} />
       </div>
       <p className="hand-status">
-        {count} of {TARGET_TAKES} takes for "{label}" | Hands detected: {handsCount}
+        {count} of {TARGET_TAKES} takes for "{label}" | Hands detected: {handsCount} | Blue dots = nose and shoulders
       </p>
 
       <div className="webcam-actions">
         {!running ? (
           <button className="btn btn-primary" onClick={startCamera} disabled={!trackerReady}>
-            {trackerReady ? "Start camera" : "Loading hand tracker..."}
+            {trackerReady ? "Start camera" : "Loading trackers..."}
           </button>
         ) : (
           <>
@@ -271,8 +314,10 @@ export default function CollectView() {
       {error && <p className="error-text">{error}</p>}
 
       <p className="hint-text">
-        Tip: hold your hand out of view, do the whole sign at normal speed, then drop your hand. Each time your hand
-        leaves the frame, one take is saved automatically.
+        Sit the way you will sit for the demo, with your face and both shoulders in the frame (the blue dots should
+        sit on your nose and shoulders). Do the whole sign at normal speed, then drop your hand out of view. Each time
+        your hand leaves the frame, one take is saved automatically. For two-handed signs, tick "This sign uses two
+        hands": takes where only one hand was tracked are then discarded.
       </p>
     </div>
   );

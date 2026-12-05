@@ -1,0 +1,98 @@
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+  min-height: 36px;
+}
+.chip {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #e6e4f7;
+  color: #4a3ab5;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.chip.active {
+  background: #4a3ab5;
+  color: #ffffff;
+}
+.chip.missing {
+  background: #ededf2;
+  color: #8a8da8;
+  font-weight: 500;
+}
+.chip-add {
+  border: 1px solid #c9c5ee;
+  background: #ffffff;
+  cursor: pointer;
+}
+.chip-add:hover {
+  background: #f1efff;
+}
+
+.sentence-card {
+  margin-top: 16px;
+}
+.sentence-title {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+  color: #5b6086;
+  font-weight: 600;
+}
+.sentence-text {
+  min-height: 44px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: #f1efff;
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: #4a3ab5;
+}
+.sentence-text.empty {
+  color: #8a8da8;
+  font-weight: 500;
+  font-size: 1rem;
+}
+.note-text {
+  margin: 8px 0 0;
+  font-size: 0.85rem;
+  color: #b54708;
+}
+.small-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: #5b6086;
+}
+.text-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.text-input {
+  flex: 1;
+  min-width: 220px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid #c9c5ee;
+  font-size: 1rem;
+}
+.sign-player {
+  margin-top: 16px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #1f2340;
+}
+.sign-player video {
+  display: block;
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+}
+.sign-caption {
+  padding: 8px 14px;
+  color: #ffffff;
+  font-weight: 600;
+}

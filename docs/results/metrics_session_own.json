@@ -1,0 +1,9 @@
+{
+  "features": "hands",
+  "best_epoch": 66,
+  "val_accuracy": 0.6119,
+  "test_accuracy_all": 0.645,
+  "test_accuracy_include": 0.4882,
+  "test_accuracy_own_takes": 0.8365,
+  "test_macro_f1": 0.6057
+}

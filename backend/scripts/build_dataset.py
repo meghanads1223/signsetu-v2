@@ -3,10 +3,11 @@ Build the training dataset from the extracted landmarks.
 
 Usage (from the project root, venv active):
   python backend/scripts/build_dataset.py --features body    # hands + body reference
+  python backend/scripts/build_dataset.py --features face    # hands + body reference measured from the nose too
   python backend/scripts/build_dataset.py --features hands   # hands only (first version)
 
 Output:
-  data/dataset_body/  (or data/dataset/ for hands)
+  data/dataset_body/  (or data/dataset_face/, or data/dataset/ for hands)
     dataset.npz   X (videos, 30, features), y, split_random, split_session (0 train, 1 val, 2 test)
     labels.json   sign names in label order
 """
@@ -24,6 +25,7 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 from app.preprocessing import (  # noqa: E402
     FEATURE_DIM_BODY,
+    FEATURE_DIM_FACE,
     FEATURE_DIM_HANDS,
     SEQ_LEN,
     process_sequence,
@@ -33,6 +35,8 @@ LANDMARKS = ROOT / "data" / "landmarks"
 POSE_DIR = ROOT / "data" / "pose"
 KEPT = ("saved", "cached", "low_hands")
 SEED = 42
+DIMS = {"hands": FEATURE_DIM_HANDS, "body": FEATURE_DIM_BODY, "face": FEATURE_DIM_FACE}
+DIRS = {"hands": "dataset", "body": "dataset_body", "face": "dataset_face"}
 
 
 def numeric_id(stem):
@@ -80,11 +84,11 @@ def session_split(groups, rng):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--features", choices=["hands", "body"], default="body")
+    parser.add_argument("--features", choices=["hands", "body", "face"], default="body")
     args = parser.parse_args()
-    use_body = args.features == "body"
-    feature_dim = FEATURE_DIM_BODY if use_body else FEATURE_DIM_HANDS
-    out_dir = ROOT / "data" / ("dataset_body" if use_body else "dataset")
+    use_pose = args.features != "hands"
+    feature_dim = DIMS[args.features]
+    out_dir = ROOT / "data" / DIRS[args.features]
 
     manifest = LANDMARKS / "manifest.csv"
     if not manifest.exists():
@@ -110,8 +114,8 @@ def main():
         for r in by_label[label]:
             stem = Path(r["source"]).stem
             raw = np.load(LANDMARKS / r["slug"] / f"{stem}.npy")
-            pose = np.load(POSE_DIR / r["slug"] / f"{stem}.npy") if use_body else None
-            feat = process_sequence(raw, pose)
+            pose = np.load(POSE_DIR / r["slug"] / f"{stem}.npy") if use_pose else None
+            feat = process_sequence(raw, pose, mode=args.features)
             if feat is None:
                 skipped.append(f"{label} / {stem}")
                 continue

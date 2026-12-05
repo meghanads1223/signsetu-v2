@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from .collect import router as collect_router
 from .inference import SignPredictor
+from .translate import router as translate_router
 
 
 @asynccontextmanager
@@ -19,7 +20,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="SignSetu API", version="0.3.0", lifespan=lifespan)
+app = FastAPI(title="SignSetu API", version="0.5.0", lifespan=lifespan)
 
 # Allow the React frontend (running on port 5173) to call this backend
 app.add_middleware(
@@ -31,10 +32,12 @@ app.add_middleware(
 )
 
 app.include_router(collect_router)
+app.include_router(translate_router)
 
 
 class PredictRequest(BaseModel):
     frames: list[list[list[list[float]]]]
+    pose: list[list[list[float]]] | None = None   # (n, 3, 2): nose, left shoulder, right shoulder
 
 
 @app.get("/")
@@ -44,7 +47,13 @@ def root():
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model_loaded": app.state.predictor is not None}
+    predictor = app.state.predictor
+    return {
+        "status": "ok",
+        "model_loaded": predictor is not None,
+        "model": predictor.name if predictor else None,
+        "features": predictor.features if predictor else None,
+    }
 
 
 @app.post("/predict")
@@ -52,7 +61,7 @@ def predict(req: PredictRequest):
     if app.state.predictor is None:
         raise HTTPException(status_code=503, detail="Model not loaded")
     try:
-        result = app.state.predictor.predict(req.frames)
+        result = app.state.predictor.predict(req.frames, req.pose)
     except ValueError as err:
         raise HTTPException(status_code=422, detail=str(err))
     if result is None:

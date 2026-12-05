@@ -1,0 +1,24 @@
+Accuracy on your test takes: 87.5%
+Alright: 5/5
+Friday: 4/4
+Good Morning: 4/5
+Good afternoon: 4/4
+Good evening: 4/5
+Good night: 4/6
+Hello: 3/4
+Hour: 5/5
+How are you: 2/4
+I: 5/5
+Minute: 4/4
+Monday: 5/5
+Month: 4/4
+Pleased: 4/4
+Saturday: 3/4
+Sunday: 4/4
+Thank you: 5/5
+Thursday: 5/5
+Today: 4/4
+Tomorrow: 2/4
+Tuesday: 3/4
+Wednesday: 4/5
+Week: 4/5

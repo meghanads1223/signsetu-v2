@@ -1,0 +1,8 @@
+Accuracy on your test takes: 84.0%
+Good Morning: 1/3
+Good night: 2/3
+Hello: 3/4
+How are you: 5/5
+I: 3/3
+Pleased: 4/4
+she: 3/3

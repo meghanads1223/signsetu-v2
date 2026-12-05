@@ -1,0 +1,38 @@
+                precision    recall  f1-score   support
+
+       Alright       1.00      0.43      0.60         7
+        Friday       1.00      1.00      1.00         4
+  Good Morning       0.00      0.00      0.00         7
+Good afternoon       0.67      0.50      0.57         8
+  Good evening       0.25      0.75      0.38         4
+    Good night       0.00      0.00      0.00         3
+         Hello       0.33      0.67      0.44         3
+          Hour       0.57      1.00      0.73         4
+   How are you       1.00      1.00      1.00         3
+             I       0.43      0.75      0.55         4
+        Minute       0.00      0.00      0.00         3
+        Monday       0.29      0.50      0.36         4
+         Month       0.00      0.00      0.00         3
+       Pleased       0.60      1.00      0.75         3
+      Saturday       0.00      0.00      0.00         3
+        Sunday       0.00      0.00      0.00         3
+     Thank you       0.80      0.57      0.67         7
+      Thursday       0.20      0.25      0.22         4
+         Today       0.00      0.00      0.00         4
+      Tomorrow       0.00      0.00      0.00         4
+       Tuesday       0.50      0.50      0.50         2
+     Wednesday       0.33      0.75      0.46         4
+          Week       0.00      0.00      0.00         3
+          Year       0.00      0.00      0.00         4
+     Yesterday       1.00      0.75      0.86         4
+            he       0.57      1.00      0.73         4
+            it       0.57      1.00      0.73         4
+           she       1.00      0.25      0.40         4
+          they       1.00      1.00      1.00         3
+            we       0.25      0.33      0.29         3
+           you       0.67      1.00      0.80         4
+  you (plural)       0.00      0.00      0.00         3
+
+      accuracy                           0.47       127
+     macro avg       0.41      0.47      0.41       127
+  weighted avg       0.44      0.47      0.42       127

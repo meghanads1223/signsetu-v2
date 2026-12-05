@@ -181,3 +181,69 @@ body {
   font-size: 0.9rem;
   color: #5b6086;
 }
+.tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.tab {
+  border: none;
+  border-radius: 999px;
+  padding: 8px 20px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  background: #e6e4f7;
+  color: #4a3ab5;
+}
+.tab.active {
+  background: #4a3ab5;
+  color: #ffffff;
+}
+
+.collect-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.sign-select {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #c9c5ee;
+  font-size: 1rem;
+}
+
+.progress {
+  margin-top: 14px;
+  height: 8px;
+  background: #e6e4f7;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.progress-bar {
+  height: 100%;
+  background: #4a3ab5;
+  transition: width 0.3s;
+}
+
+.btn-secondary {
+  background: #e6e4f7;
+  color: #4a3ab5;
+}
+
+.status-line {
+  margin: 12px 0 0;
+  font-weight: 600;
+}
+.status-line.ok { color: #1a7a55; }
+.status-line.warn { color: #b54708; }
+.status-line.bad { color: #b42318; }
+
+.hint-text {
+  margin-top: 14px;
+  font-size: 0.85rem;
+  color: #5b6086;
+}

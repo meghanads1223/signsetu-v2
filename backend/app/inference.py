@@ -1,4 +1,5 @@
-"""Loads the trained BiLSTM and predicts a sign from raw hand landmarks."""
+"""Loads the trained BiLSTM and predicts a sign from raw landmarks."""
+import os
 from pathlib import Path
 
 import numpy as np
@@ -7,7 +8,28 @@ import torch.nn as nn
 
 from .preprocessing import process_sequence
 
-MODEL_PATH = Path(__file__).resolve().parents[1] / "models" / "signsetu_bilstm_session.pt"
+_MODELS = Path(__file__).resolve().parents[1] / "models"
+CANDIDATES = [
+    "signsetu_bilstm_session_own_face.pt",
+    "signsetu_bilstm_session_own_body.pt",
+    "signsetu_bilstm_session_own.pt",
+    "signsetu_bilstm_session.pt",
+]
+
+
+def _pick_model():
+    override = os.environ.get("SIGNSETU_MODEL")
+    if override:
+        return _MODELS / override
+    chosen = _MODELS / "active_model.txt"      # optional: put the model file name you want in this file
+    if chosen.exists():
+        name = chosen.read_text(encoding="utf-8").strip()
+        if name and (_MODELS / name).exists():
+            return _MODELS / name
+    return next((_MODELS / n for n in CANDIDATES if (_MODELS / n).exists()), _MODELS / CANDIDATES[-1])
+
+
+MODEL_PATH = _pick_model()
 
 
 class BiLSTMClassifier(nn.Module):
@@ -32,21 +54,32 @@ class SignPredictor:
     def __init__(self, path=MODEL_PATH):
         ckpt = torch.load(path, map_location="cpu", weights_only=True)
         cfg = ckpt["config"]
-        if cfg.get("features", "hands") != "hands":
-            raise RuntimeError("This model needs body-pose features; the live API supports hands-only models.")
+        self.name = Path(path).name
+        self.features = cfg.get("features", "hands")
         self.labels = ckpt["labels"]
         self.model = BiLSTMClassifier(
             cfg["input_dim"], cfg["hidden"], cfg["layers"], len(self.labels), cfg["dropout"]
         )
         self.model.load_state_dict(ckpt["state_dict"])
         self.model.eval()
+        print(f"Loaded model file: {self.name} ({self.features} features)")
 
-    def predict(self, frames):
-        """frames: list of (2 hands, 21 points, 3) values. Missing hand = zeros."""
+    def predict(self, frames, pose=None):
+        """frames: (n, 2 hands, 21 points, 3). pose: (n, 3, 2) nose and shoulders (body models only)."""
         raw = np.asarray(frames, dtype=np.float32)
         if raw.ndim != 4 or raw.shape[1:] != (2, 21, 3):
             raise ValueError("frames must have shape (n, 2, 21, 3)")
-        feats = process_sequence(raw)
+
+        if self.features in ("body", "face"):
+            if pose is None:
+                raise ValueError("This model needs pose data (nose and shoulders).")
+            p = np.asarray(pose, dtype=np.float32)
+            if p.ndim != 3 or p.shape[1:] != (3, 2) or len(p) != len(raw):
+                raise ValueError("pose must have shape (n, 3, 2) and match frames")
+            feats = process_sequence(raw, p, mode=self.features)
+        else:
+            feats = process_sequence(raw)
+
         if feats is None:
             return None
         with torch.no_grad():
